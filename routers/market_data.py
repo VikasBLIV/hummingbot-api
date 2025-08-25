@@ -165,6 +165,7 @@ async def get_prices(
     Raises:
         HTTPException: 500 if there's an error fetching prices
     """
+    print(f"🚨 API DEBUG: /prices endpoint called with connector_name={request.connector_name}, trading_pairs={request.trading_pairs}")
     try:
         prices = await market_data_manager.get_prices(
             request.connector_name, 
@@ -203,9 +204,12 @@ async def get_funding_info(
     Raises:
         HTTPException: 400 for non-perpetual connectors, 500 for other errors
     """
+    print(f"🚨 DEBUG: funding-info router function called")
     try:
+        print(f"🚨 DEBUG: funding-info endpoint called with connector_name={request.connector_name}, trading_pair={request.trading_pair}")
         if "_perpetual" not in request.connector_name.lower():
             raise HTTPException(status_code=400, detail="Funding info is only available for perpetual trading pairs.")
+        print(f"🚨 DEBUG: About to call market_data_manager.get_funding_info")
         funding_info = await market_data_manager.get_funding_info(
             request.connector_name, 
             request.trading_pair

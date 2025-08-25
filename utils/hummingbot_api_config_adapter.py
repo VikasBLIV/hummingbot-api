@@ -23,6 +23,9 @@ class HummingbotAPIConfigAdapter(ClientConfigAdapter):
 
     def _decrypt_all_internal_secrets(self):
         from utils.security import BackendAPISecurity
+        import logging
+        logger = logging.getLogger(__name__)
+        
         for traversal_item in self.traverse():
             if traversal_item.type_ == SecretStr:
                 encrypted_value = traversal_item.value
@@ -33,10 +36,23 @@ class HummingbotAPIConfigAdapter(ClientConfigAdapter):
                 config = self
                 for parent_attribute in parent_attributes:
                     config = getattr(config, parent_attribute)
-                setattr(config, traversal_item.attr, decrypted_value)
+                
+                # Safe setattr with error handling to avoid BaseModel.__setattr__ errors
+                if hasattr(config, traversal_item.attr):
+                    try:
+                        setattr(config, traversal_item.attr, decrypted_value)
+                        logger.debug(f"✅ Decrypted and set {traversal_item.attr}")
+                    except Exception as e:
+                        logger.warning(f"⚠️  Failed to set decrypted value for {traversal_item.attr}: {e}")
+                        # Continue with other fields instead of failing completely
+                        continue
+                else:
+                    logger.warning(f"⚠️  Attribute {traversal_item.attr} not found on config object")
 
     def decrypt_all_secure_data(self):
         from utils.security import BackendAPISecurity
+        import logging
+        logger = logging.getLogger(__name__)
 
         secure_config_items = (
             traversal_item
@@ -56,4 +72,15 @@ class HummingbotAPIConfigAdapter(ClientConfigAdapter):
             if len(intermediate_items) > 0:
                 for attr in intermediate_items:
                     config_model = config_model.__getattr__(attr)
-            setattr(config_model, final_config_element, decrypted_value)
+            
+            # Safe setattr with error handling to avoid BaseModel.__setattr__ errors
+            if hasattr(config_model, final_config_element):
+                try:
+                    setattr(config_model, final_config_element, decrypted_value)
+                    logger.debug(f"✅ Decrypted and set {final_config_element}")
+                except Exception as e:
+                    logger.warning(f"⚠️  Failed to set decrypted secure data for {final_config_element}: {e}")
+                    # Continue with other fields instead of failing completely
+                    continue
+            else:
+                logger.warning(f"⚠️  Config element {final_config_element} not found on config model")

@@ -192,6 +192,11 @@ class AccountsService:
         # Initialize missing connectors
         for connector_name in self.connector_manager.list_available_credentials(account_name):
             try:
+                # XTRADING STARTUP SKIP: Defer XTrading connector initialization to avoid validation issues
+                if "xtrading" in connector_name.lower():
+                    logger.info(f"⏭️  STARTUP SKIP: Deferring {connector_name} initialization for {account_name} (will authenticate on-demand)")
+                    continue
+                    
                 # Only initialize if connector doesn't exist
                 if not self.connector_manager.is_connector_initialized(account_name, connector_name):
                     # Get connector will now handle all initialization
@@ -421,18 +426,65 @@ class AccountsService:
         :param account_name:
         :return:
         """
-        # Check if account already exists by looking at folders
-        if account_name in self.list_accounts():
-            raise HTTPException(status_code=400, detail="Account already exists.")
-        
-        files_to_copy = ["conf_client.yml", "conf_fee_overrides.yml", "hummingbot_logs.yml", ".password_verification"]
-        fs_util.create_folder('credentials', account_name)
-        fs_util.create_folder(f'credentials/{account_name}', "connectors")
-        for file in files_to_copy:
-            fs_util.copy_file(f"credentials/master_account/{file}", f"credentials/{account_name}/{file}")
-        
-        # Initialize account state
-        self.accounts_state[account_name] = {}
+        try:
+            # Check if account already exists by looking at folders
+            if account_name in self.list_accounts():
+                raise HTTPException(status_code=400, detail="Account already exists.")
+            
+            # Create the account directories
+            fs_util.create_folder('credentials', account_name)
+            fs_util.create_folder(f'credentials/{account_name}', "connectors")
+            
+            # Create default configuration files instead of copying from non-existent template
+            default_files = {
+                "conf_client.yml": """# Hummingbot client configuration
+# This file contains the configuration for the Hummingbot client
+template_version: 2.0
+""",
+                "conf_fee_overrides.yml": """# Fee overrides configuration
+# This file allows you to override default trading fees
+""",
+                "hummingbot_logs.yml": """# Logging configuration
+version: 1
+disable_existing_loggers: false
+formatters:
+  default:
+    format: '%(asctime)s - %(name)s - %(levelname)s - %(message)s'
+handlers:
+  console:
+    class: logging.StreamHandler
+    level: INFO
+    formatter: default
+    stream: ext://sys.stdout
+root:
+  level: INFO
+  handlers: [console]
+""",
+                ".password_verification": f"# Password verification for account {account_name}\n"
+            }
+            
+            # Create the default files
+            for filename, content in default_files.items():
+                file_path = f"credentials/{account_name}/{filename}"
+                try:
+                    with open(file_path, 'w') as f:
+                        f.write(content)
+                    logger.info(f"Created default file: {file_path}")
+                except Exception as file_error:
+                    logger.warning(f"Failed to create {file_path}: {file_error}")
+                    # Continue anyway - these files are not critical for basic functionality
+            
+            # Initialize account state
+            self.accounts_state[account_name] = {}
+            
+            logger.info(f"Successfully created account: {account_name}")
+            
+        except HTTPException:
+            # Re-raise HTTP exceptions as they are already properly formatted
+            raise
+        except Exception as e:
+            logger.error(f"Error creating account {account_name}: {e}")
+            raise HTTPException(status_code=500, detail=f"Failed to create account: {str(e)}")
 
     async def delete_account(self, account_name: str):
         """

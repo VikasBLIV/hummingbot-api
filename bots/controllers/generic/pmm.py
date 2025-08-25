@@ -209,14 +209,39 @@ class PMMConfig(ControllerConfigBase):
         )
 
     def update_parameters(self, trade_type: TradeType, new_spreads: Union[List[float], str], new_amounts_pct: Optional[Union[List[int], str]] = None):
+        import logging
+        logger = logging.getLogger(__name__)
+        
         spreads_field = 'buy_spreads' if trade_type == TradeType.BUY else 'sell_spreads'
         amounts_pct_field = 'buy_amounts_pct' if trade_type == TradeType.BUY else 'sell_amounts_pct'
 
-        setattr(self, spreads_field, self.parse_spreads(new_spreads))
+        # Safe setattr with error handling to avoid BaseModel.__setattr__ errors
+        try:
+            parsed_spreads = self.parse_spreads(new_spreads)
+            setattr(self, spreads_field, parsed_spreads)
+            logger.debug(f"✅ Set {spreads_field}={parsed_spreads}")
+        except Exception as e:
+            logger.error(f"⚠️  Failed to set {spreads_field}: {e}")
+            raise
+            
         if new_amounts_pct is not None:
-            setattr(self, amounts_pct_field, self.parse_and_validate_amounts(new_amounts_pct, self.__dict__, self.__fields__[amounts_pct_field]))
+            try:
+                # Use model_fields for Pydantic v2 compatibility instead of __fields__
+                field_info = getattr(self, 'model_fields', {}).get(amounts_pct_field) or getattr(self, '__fields__', {}).get(amounts_pct_field)
+                parsed_amounts = self.parse_and_validate_amounts(new_amounts_pct, self.__dict__, field_info)
+                setattr(self, amounts_pct_field, parsed_amounts)
+                logger.debug(f"✅ Set {amounts_pct_field}={parsed_amounts}")
+            except Exception as e:
+                logger.error(f"⚠️  Failed to set {amounts_pct_field}: {e}")
+                raise
         else:
-            setattr(self, amounts_pct_field, [1 for _ in getattr(self, spreads_field)])
+            try:
+                default_amounts = [1 for _ in getattr(self, spreads_field)]
+                setattr(self, amounts_pct_field, default_amounts)
+                logger.debug(f"✅ Set {amounts_pct_field}={default_amounts}")
+            except Exception as e:
+                logger.error(f"⚠️  Failed to set default {amounts_pct_field}: {e}")
+                raise
 
     def get_spreads_and_amounts_in_quote(self, trade_type: TradeType) -> Tuple[List[float], List[float]]:
         buy_amounts_pct = getattr(self, 'buy_amounts_pct')
